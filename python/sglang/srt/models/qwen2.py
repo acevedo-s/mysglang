@@ -325,7 +325,13 @@ class Qwen2Model(nn.Module):
             residual = pp_proxy_tensors["residual"]
 
         aux_hidden_states = []
+        all_hidden_states = ()
         for i in range(self.start_layer, self.end_layer):
+            if residual is None:
+                all_hidden_states += (hidden_states,)
+            else:
+                all_hidden_states += (hidden_states + residual,)
+
             if i in self.layers_to_capture:
                 aux_hidden_states.append(
                     hidden_states + residual if residual is not None else hidden_states
@@ -337,6 +343,7 @@ class Qwen2Model(nn.Module):
                 forward_batch,
                 residual,
             )
+
         if not self.pp_group.is_last_rank:
             return PPProxyTensors(
                 {
@@ -351,10 +358,12 @@ class Qwen2Model(nn.Module):
                 else:
                     hidden_states, _ = self.norm(hidden_states, residual)
 
-        if len(aux_hidden_states) == 0:
-            return hidden_states
+        all_hidden_states += (hidden_states,)
+        all_hidden_states = torch.stack(all_hidden_states, dim=0)
 
-        return hidden_states, aux_hidden_states
+        if len(aux_hidden_states) == 0:
+            return hidden_states, all_hidden_states
+        return hidden_states, aux_hidden_states, all_hidden_states
 
     # If this function is called, it should always initialize KV cache scale
     # factors (or else raise an exception). Thus, handled exceptions should
@@ -463,7 +472,7 @@ class Qwen2ForCausalLM(nn.Module):
         get_embedding: bool = False,
         pp_proxy_tensors: Optional[PPProxyTensors] = None,
     ) -> torch.Tensor:
-        hidden_states = self.model(
+        hidden_states, all_hidden_states = self.model(
             input_ids,
             positions,
             forward_batch,
@@ -474,12 +483,12 @@ class Qwen2ForCausalLM(nn.Module):
         if self.pp_group.is_last_rank:
             if not get_embedding:
                 return self.logits_processor(
-                    input_ids, hidden_states, self.lm_head, forward_batch
+                    input_ids, hidden_states, all_hidden_states, self.lm_head, forward_batch
                 )
             else:
                 return self.pooler(hidden_states, forward_batch)
         else:
-            return hidden_states
+            return hidden_states, all_hidden_states
 
     @torch.no_grad()
     def forward_split_prefill(

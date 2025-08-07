@@ -27,6 +27,8 @@ from sglang.srt.managers.schedule_batch import BaseFinishReason
 from sglang.srt.multimodal.mm_utils import has_valid_data
 from sglang.srt.sampling.sampling_params import SamplingParams
 
+from torch import Tensor
+
 # Handle serialization of Image for pydantic
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -691,6 +693,7 @@ class BatchTokenIDOut:
 
     # Hidden states
     output_hidden_states: List[List[float]]
+    all_hidden_states: Optional[List[Tensor]] = None
 
 
 @dataclass
@@ -738,6 +741,7 @@ class BatchStrOut:
 
     # Hidden states
     output_hidden_states: List[List[float]]
+    all_hidden_states: Optional[List[Tensor]] = None
 
 
 @dataclass

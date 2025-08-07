@@ -113,8 +113,19 @@ class SchedulerOutputProcessorMixin:
                         req.return_hidden_states
                         and logits_output.hidden_states is not None
                     ):
-                        req.hidden_states.append(
-                            logits_output.hidden_states[
+                        # req.hidden_states.append(
+                        #     logits_output.hidden_states[
+                        #         hidden_state_offset : (
+                        #             hidden_state_offset := hidden_state_offset
+                        #             + len(req.origin_input_ids)
+                        #         )
+                        #     ]
+                        #     .cpu()
+                        #     .clone()
+                        #     .tolist()
+                        # )
+                        req.all_hidden_states.append(
+                            logits_output.all_hidden_states[:,
                                 hidden_state_offset : (
                                     hidden_state_offset := hidden_state_offset
                                     + len(req.origin_input_ids)
@@ -124,6 +135,7 @@ class SchedulerOutputProcessorMixin:
                             .clone()
                             .tolist()
                         )
+                        
 
                     if req.grammar is not None:
                         # FIXME: this try-except block is for handling unexpected xgrammar issue.
@@ -494,6 +506,7 @@ class SchedulerOutputProcessorMixin:
         cached_tokens = []
         spec_verify_ct = []
         output_hidden_states = None
+        all_hidden_states = None
 
         if return_logprob:
             input_token_logprobs_val = []
@@ -658,6 +671,9 @@ class SchedulerOutputProcessorMixin:
                     if output_hidden_states is None:
                         output_hidden_states = []
                     output_hidden_states.append(req.hidden_states)
+                    if all_hidden_states is None:
+                        all_hidden_states = []
+                    all_hidden_states.append(req.all_hidden_states)
 
             if (
                 req.finished()
@@ -699,6 +715,7 @@ class SchedulerOutputProcessorMixin:
                     output_token_ids_logprobs_val,
                     output_token_ids_logprobs_idx,
                     output_hidden_states,
+                    all_hidden_states,
                 )
             )
 

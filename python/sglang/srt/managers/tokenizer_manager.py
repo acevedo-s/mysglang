@@ -1416,6 +1416,9 @@ class TokenizerManager:
             if getattr(recv_obj, "output_hidden_states", None):
                 meta_info["hidden_states"] = recv_obj.output_hidden_states[i]
 
+            if getattr(recv_obj, "all_hidden_states", None):
+                meta_info["all_hidden_states"] = recv_obj.all_hidden_states[i]
+
             if isinstance(recv_obj, BatchStrOut):
                 state.text += recv_obj.output_strs[i]
                 out_dict = {

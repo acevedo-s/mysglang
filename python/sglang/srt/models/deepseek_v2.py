@@ -2031,7 +2031,13 @@ class DeepseekV2Model(nn.Module):
             if forward_batch.can_run_tbo
             else total_num_layers
         )
+
+        all_hidden_states = ()
         for i in range(normal_num_layers):
+            if residual is None:
+                all_hidden_states += (hidden_states,)
+            else:
+                all_hidden_states += (hidden_states + residual,)
             with get_global_expert_distribution_recorder().with_current_layer(i):
                 layer = self.layers[i]
                 hidden_states, residual = layer(
@@ -2039,6 +2045,10 @@ class DeepseekV2Model(nn.Module):
                 )
 
         if normal_num_layers != total_num_layers:
+            if residual is None:
+                all_hidden_states += (hidden_states,)
+            else:
+                all_hidden_states += (hidden_states + residual,)
             hidden_states, residual = model_forward_maybe_tbo(
                 layers=self.layers[normal_num_layers:],
                 enable_tbo=True,
@@ -2057,8 +2067,10 @@ class DeepseekV2Model(nn.Module):
                 hidden_states = self.norm(hidden_states)
             else:
                 hidden_states, _ = self.norm(hidden_states, residual)
-        return hidden_states
 
+        all_hidden_states += (hidden_states,)
+        all_hidden_states = torch.stack(all_hidden_states, dim=0)
+        return hidden_states, all_hidden_states
 
 class DeepseekV2ForCausalLM(nn.Module):
 
@@ -2141,10 +2153,10 @@ class DeepseekV2ForCausalLM(nn.Module):
         forward_batch: ForwardBatch,
         input_embeds: torch.Tensor = None,
     ) -> torch.Tensor:
-        hidden_states = self.model(input_ids, positions, forward_batch, input_embeds)
+        hidden_states, all_hidden_states = self.model(input_ids, positions, forward_batch, input_embeds)
 
         return self.logits_processor(
-            input_ids, hidden_states, self.lm_head, forward_batch
+            input_ids, hidden_states, all_hidden_states, self.lm_head, forward_batch
         )
 
     def post_load_weights(self, is_nextn=False, weight_names=None):

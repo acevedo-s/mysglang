@@ -327,7 +327,12 @@ class LlamaModel(nn.Module):
             deferred_norm = None
 
         aux_hidden_states = []
+        all_hidden_states = ()
         for i in range(self.start_layer, self.end_layer):
+            if residual is None:
+                all_hidden_states += (hidden_states,)
+            else:
+                all_hidden_states += (hidden_states + residual,)
             if i in self.layers_to_capture:
                 aux_hidden_states.append(hidden_states + residual)
             layer = self.layers[i]
@@ -347,11 +352,14 @@ class LlamaModel(nn.Module):
             )
         else:
             hidden_states, _ = self.norm(hidden_states, residual)
+            
+        all_hidden_states += (hidden_states,)
+        all_hidden_states = torch.stack(all_hidden_states, dim=0)
 
         if len(aux_hidden_states) == 0:
-            return hidden_states
+            return hidden_states, all_hidden_states
 
-        return hidden_states, aux_hidden_states
+        return hidden_states, aux_hidden_states, all_hidden_states
 
     # If this function is called, it should always initialize KV cache scale
     # factors (or else raise an exception). Thus, handled exceptions should
@@ -454,14 +462,13 @@ class LlamaForCausalLM(nn.Module):
         get_embedding: bool = False,
         pp_proxy_tensors: Optional[PPProxyTensors] = None,
     ) -> LogitsProcessorOutput:
-        hidden_states = self.model(
+        hidden_states, all_hidden_states = self.model(
             input_ids,
             positions,
             forward_batch,
             input_embeds,
             pp_proxy_tensors=pp_proxy_tensors,
         )
-
         aux_hidden_states = None
         if self.capture_aux_hidden_states:
             hidden_states, aux_hidden_states = hidden_states
@@ -471,6 +478,7 @@ class LlamaForCausalLM(nn.Module):
                 return self.logits_processor(
                     input_ids,
                     hidden_states,
+                    all_hidden_states,
                     self.lm_head,
                     forward_batch,
                     aux_hidden_states,
@@ -478,7 +486,7 @@ class LlamaForCausalLM(nn.Module):
             else:
                 return self.pooler(hidden_states, forward_batch)
         else:
-            return hidden_states
+            return hidden_states, all_hidden_states
 
     @torch.no_grad()
     def forward_split_prefill(
